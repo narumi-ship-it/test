@@ -1,0 +1,65 @@
+name: Daily Report Issue Creator
+
+on:
+  schedule:
+    # 毎日 0:00 UTC = 9:00 JST (平日のみ)
+    - cron: '0 0 * * 1-5'
+  workflow_dispatch: # 手動実行も可能
+
+jobs:
+  create-daily-report:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Get current date in JST
+        id: date
+        run: |
+          echo "title=$(TZ='Asia/Tokyo' date +'%Y年%m月%d日')" >> "$GITHUB_OUTPUT"
+          echo "label_date=$(TZ='Asia/Tokyo' date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+
+      - name: Create daily report issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = `【日報】${{ steps.date.outputs.title }}`;
+
+            // 同じタイトルのIssueが既にあればスキップ
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: '日報',
+              per_page: 5
+            });
+            if (existing.data.some(issue => issue.title === title)) {
+              console.log('Today\'s report issue already exists. Skipping.');
+              return;
+            }
+
+            // ラベルがなければ作成
+            try {
+              await github.rest.issues.getLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: '日報'
+              });
+            } catch {
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: '日報',
+                color: '0075ca',
+                description: '日報タスク'
+              });
+            }
+
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: title,
+              labels: ['日報'],
+              body: `## 本日のタスク\n- [ ] \n\n## 進捗・成果\n- \n\n## 明日の予定\n- \n\n## 備考・連絡事項\n- \n`
+            });
+
+            console.log(`Created issue: ${title}`);
